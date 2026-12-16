@@ -113,8 +113,42 @@ if ( ! class_exists( 'LCPBlogOptions' ) ) {
 				add_action( 'enqueue_block_editor_assets', array( $this, 'force_acf_blocks_edit_mode' ) );
 			}
 
+			// One-off repair of Editor capabilities stripped by older blog-disabling code.
+			$this->maybe_restore_editor_caps();
+
 			// Apply functionality based on settings.
 			$this->apply_blog_restrictions();
+		}
+
+		/**
+		 * Restore the post capabilities older theme code removed from the Editor role.
+		 *
+		 * Role capabilities live in the database, so deleting the code that removed them never
+		 * put them back. Runs once, and only while the blog is enabled; it records that it ran so
+		 * a later deliberate change to the Editor role is not overwritten.
+		 *
+		 * @return void
+		 */
+		public function maybe_restore_editor_caps() {
+			if ( get_option( 'lc_blog_options_editor_caps_restored' ) ) {
+				return;
+			}
+
+			$options = get_option( $this->option_name );
+			if ( ! empty( $options['disable_blog'] ) ) {
+				return;
+			}
+
+			$role = get_role( 'editor' );
+			if ( $role ) {
+				foreach ( array( 'edit_posts', 'publish_posts', 'delete_posts' ) as $cap ) {
+					if ( ! $role->has_cap( $cap ) ) {
+						$role->add_cap( $cap );
+					}
+				}
+			}
+
+			update_option( 'lc_blog_options_editor_caps_restored', 1, false );
 		}
 
 		/**
