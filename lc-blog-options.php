@@ -74,6 +74,7 @@ if ( ! class_exists( 'LCPBlogOptions' ) ) {
 				'enable_xcto'                   => 0,
 				'enable_referrer_policy'        => 0,
 				'enable_permissions_policy'     => 0,
+				'enable_gcm_defaults'           => 0,
 			);
 			add_option( 'lc_blog_options', $default_options );
 		}
@@ -369,6 +370,14 @@ JS;
 			);
 
 			add_settings_field(
+				'enable_gcm_defaults',
+				'Google Consent Mode defaults',
+				array( $this, 'enable_gcm_defaults_render' ),
+				'lc_blog_options_headers',
+				'lc_blog_options_security_section'
+			);
+
+			add_settings_field(
 				'enable_trusted_types',
 				'Trusted Types',
 				array( $this, 'enable_trusted_types_render' ),
@@ -469,8 +478,21 @@ JS;
 			$checked = isset( $options['enable_permissions_policy'] ) ? $options['enable_permissions_policy'] : 0;
 			?>
 			<input type="checkbox" id="enable_permissions_policy" name="<?php echo esc_attr( $this->option_name ); ?>[enable_permissions_policy]" value="1" <?php checked( 1, $checked ); ?>>
-			<label for="enable_permissions_policy">Send <code>Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()</code></label>
-			<p class="description">Disables browser APIs this site's own pages have no legitimate use for — camera, microphone, geolocation, and FLoC's <code>interest-cohort</code> — for this origin and anything embedded in it. Skip this if the site (or something it embeds, e.g. a video-call widget, store locator, or ad/analytics script) genuinely needs one of these; enabling it blocks that feature outright rather than just warning about it.</p>
+			<label for="enable_permissions_policy">Send <code>Permissions-Policy: camera=(), microphone=(), geolocation=()</code></label>
+			<p class="description">Disables browser APIs this site's own pages have no legitimate use for — camera, microphone and geolocation — for this origin and anything embedded in it. Skip this if the site (or something it embeds, e.g. a video-call widget, store locator, or ad/analytics script) genuinely needs one of these; enabling it blocks that feature outright rather than just warning about it.</p>
+			<?php
+		}
+
+		/**
+		 * Render enable Google Consent Mode defaults checkbox
+		 */
+		public function enable_gcm_defaults_render() {
+			$options = get_option( $this->option_name );
+			$checked = isset( $options['enable_gcm_defaults'] ) ? $options['enable_gcm_defaults'] : 0;
+			?>
+			<input type="checkbox" id="enable_gcm_defaults" name="<?php echo esc_attr( $this->option_name ); ?>[enable_gcm_defaults]" value="1" <?php checked( 1, $checked ); ?>>
+			<label for="enable_gcm_defaults">Print <code>gtag('consent', 'default', …)</code> first thing in <code>&lt;head&gt;</code> (front-end only)</label>
+			<p class="description">Sets all seven Google consent types to <strong>denied</strong> (except <code>security_storage</code>, granted) before any Google tag loads, so GA4/GTM never run ahead of the visitor's choice. Use this when the cookie banner (CookieYes, managed in its web app) doesn't print its own defaults on the page — the CookieYes GCM checker reports "Default consent not set" without it. The banner then sends the update once the visitor chooses. Harmless if a theme or tag also sets defaults; the first call wins per type.</p>
 			<?php
 		}
 
@@ -716,6 +738,11 @@ JS;
 				add_action( 'send_headers', array( $this, 'send_security_headers' ) );
 			}
 
+			// Consent Mode defaults must be in the dataLayer before any Google tag.
+			if ( ! empty( $options['enable_gcm_defaults'] ) && ! is_admin() ) {
+				add_action( 'wp_head', array( $this, 'print_gcm_defaults' ), 0 );
+			}
+
 			// Trusted Types needs a default policy registered client-side before any
 			// other inline script can hit a sink it would otherwise block — see
 			// print_trusted_types_default_policy() for why this is front-end only.
@@ -777,7 +804,7 @@ JS;
 			// it embeds — see the settings field description for what legitimately
 			// needs opting back out of this.
 			if ( ! empty( $options['enable_permissions_policy'] ) ) {
-				header( 'Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()' );
+				header( 'Permissions-Policy: camera=(), microphone=(), geolocation=()' );
 			}
 
 			// Front-end only — see print_trusted_types_default_policy() for why
@@ -786,6 +813,22 @@ JS;
 			if ( ! empty( $options['enable_trusted_types'] ) && ! is_admin() ) {
 				header( "Content-Security-Policy: require-trusted-types-for 'script'" );
 			}
+		}
+
+		/**
+		 * Print Google Consent Mode v2 default state (all denied except
+		 * security_storage) as early as possible in <head>. wait_for_update gives
+		 * the banner script 500ms to restore a returning visitor's saved choice
+		 * before tags act on the defaults.
+		 */
+		public function print_gcm_defaults() {
+			?>
+<script>
+window.dataLayer = window.dataLayer || [];
+function gtag(){ dataLayer.push( arguments ); }
+gtag( 'consent', 'default', { ad_storage: 'denied', analytics_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', functionality_storage: 'denied', personalization_storage: 'denied', security_storage: 'granted', wait_for_update: 500 } );
+</script>
+			<?php
 		}
 
 		/**
